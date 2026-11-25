@@ -215,3 +215,22 @@ def test_index_pages_followed_several_hops_within_the_pattern():
     urls = Parser(CrawlContext(source=src, fetcher=F(), state={}))._urls()
     assert urls == ["https://d.example/v1/a.htm", "https://d.example/v1/b.htm", "https://d.example/v1/c.htm",
                     "https://d.example/v1/d.htm"]                       # never the other version
+
+
+def test_flare_toc_lists_every_page():
+    from engine.config import SourceConfig
+    from engine.parsers.base import CrawlContext
+    from engine.parsers.sitemap_html import Parser
+    base = "https://help.example/proj/"
+    site = {base + "Data/HelpSystem.xml": '<WebHelpSystem Toc="Data/Tocs/TOC_Master.js" />',
+            base + "Data/Tocs/TOC_Master.js": "define({numchunks:2,prefix:'TOC_Master_Chunk',chunkstart:[]})",
+            base + "Data/Tocs/TOC_Master_Chunk0.js": "define({'/a/One.htm':{i:[1]},'/a/Two.htm':{i:[2]}})",
+            base + "Data/Tocs/TOC_Master_Chunk1.js": "define({'/b/Three.htm':{i:[3]}})"}
+
+    class F:
+        network_requests = 0
+        def get_text(self, url, params=None, ttl=None, **kw):
+            return site[url]
+    src = SourceConfig(id="h", parser="sitemap_html", source_type="docs",
+                       options={"flare_tocs": [base], "exclude": ["/b/"], "content": {"tag": "main"}})
+    assert Parser(CrawlContext(source=src, fetcher=F(), state={}))._urls() == [base + "a/One.htm", base + "a/Two.htm"]

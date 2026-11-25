@@ -10,6 +10,7 @@ Options (sources.yaml):
   index_pages: [https://docs.example.com/]                      # pages whose links are followed
   index_link_pattern: 'chapter-[\w-]+\.html$'                    # ...one level deep, if they match
   follow_depth: 1                                                  # hops of links to follow from index pages
+  flare_tocs: [https://docs.example.com/help/]                     # MadCap Flare help: every page in its TOC
   max_pages: 2000                                                  # cap on pages found that way
   include: ['^https://docs\\.example\\.com/en/product/']         # regexes; all if empty
   exclude: ['/release-notes/archive/']
@@ -119,6 +120,7 @@ class Parser:
         self.index_pages = o.get("index_pages", [])
         self.index_link = re.compile(o["index_link_pattern"]) if o.get("index_link_pattern") else None
         self.follow_depth = int(o.get("follow_depth", 1))
+        self.flare_tocs = list(o.get("flare_tocs", []))
         self.max_pages = int(o.get("max_pages", 2000))
         self.include = [re.compile(p) for p in o.get("include", [])]
         self.exclude = [re.compile(p) for p in o.get("exclude", [])]
@@ -178,6 +180,9 @@ class Parser:
                         and not any(p.search(loc) for p in self.exclude):
                     urls.append(loc)
         urls += self.extra_urls
+        for base in self.flare_tocs:          # MadCap Flare: Data/HelpSystem.xml -> TOC master -> chunks
+            urls += [u for u in self._flare_pages(base) if (not self.include or any(p.search(u) for p in self.include))
+                     and not any(p.search(u) for p in self.exclude)]
         # Index pages, then (follow_depth > 1) the pages they link to, breadth first, keeping to
         # links that match index_link_pattern. Pages read here are cached for the content pass.
         frontier, found = list(self.index_pages), set()
@@ -214,6 +219,26 @@ class Parser:
                 return int(m.group(1)) if m and m.group(1).isdigit() else (m.group(1) if m else "")
             urls.sort(key=key, reverse=bool(self.sort.get("descending")))
         return urls
+
+    def _flare_pages(self, base: str) -> list[str]:
+        base = base.rstrip("/") + "/"
+        self.ctx.check_budget()
+        system = self.ctx.fetcher.get_text(base + "Data/HelpSystem.xml", ttl=7 * 86400)
+        toc = re.search(r'Toc="([^"]+)"', system)
+        if not toc:
+            self.ctx.log.warning("no Flare TOC in %sData/HelpSystem.xml", base)
+            return []
+        self.ctx.check_budget()
+        master = self.ctx.fetcher.get_text(base + toc.group(1), ttl=7 * 86400)
+        n = re.search(r"numchunks:(\d+)", master)
+        prefix = re.search(r"prefix:'([^']+)'", master)
+        folder = toc.group(1).rsplit("/", 1)[0]
+        pages = []
+        for i in range(int(n.group(1)) if n else 0):
+            self.ctx.check_budget()
+            chunk = self.ctx.fetcher.get_text(f"{base}{folder}/{prefix.group(1)}{i}.js", ttl=7 * 86400)
+            pages += [base + path.lstrip("/") for path in re.findall(r"'(/[^']+\.htm)'\s*:", chunk)]
+        return list(dict.fromkeys(pages))
 
     def _page(self, url: str, page: str) -> Document | None:
         meta = meta_tags(page)
