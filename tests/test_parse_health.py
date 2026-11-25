@@ -32,3 +32,10 @@ def test_small_samples_and_data_sources_stay_quiet():
     for i in range(12):
         d.add(doc(i, title=f"T{i}", author=None))
     assert d.warnings() == []
+
+
+def test_undated_docs_are_normal():
+    h = ParseHealth("docs")
+    for i in range(12):
+        h.add(doc(i, title=f"Page {i}", when=None))
+    assert h.warnings() == []

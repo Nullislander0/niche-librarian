@@ -48,6 +48,7 @@ class ParseHealth:
 
     def __init__(self, source_type: str):
         self.forum = source_type == "forum"
+        self.dated = source_type not in ("docs", "data")    # docs pages often carry no date at all
         self.n = self.empty = self.untitled = self.undated = self.anonymous = 0
         self.root_titles: dict[str, int] = {}
 
@@ -64,8 +65,10 @@ class ParseHealth:
         if self.n < self.MIN_DOCS:
             return []
         out = []
-        for count, what, limit in ((self.empty, "have no content", .2), (self.untitled, "have no title", .2),
-                                   (self.undated, "have no date", .5)):
+        checks = [(self.empty, "have no content", .2), (self.untitled, "have no title", .2)]
+        if self.dated:
+            checks.append((self.undated, "have no date", .5))
+        for count, what, limit in checks:
             if count / self.n > limit:
                 out.append(f"{count} of {self.n} documents {what}")
         if self.forum and self.anonymous / self.n > .5:
