@@ -495,6 +495,12 @@ Rules for parsers:
 The reasoning behind these rules, the access-check checklist, scoping advice and per-platform
 notes are in [docs/SOURCING.md](docs/SOURCING.md).
 
+For environments that review software before it runs, a **strict profile** (`crawler:
+{strict: true}`, or `LIBRARIAN_STRICT=1`) honours robots.txt in full, limits the crawler to the
+hosts a pack's sources name, and turns off web search, agent-supplied URLs and model downloads.
+[docs/SECURITY.md](docs/SECURITY.md) is a summary for reviewers: every network connection, what's
+stored, secrets, dependencies and how to verify them. `librarian hosts` lists what a pack may contact.
+
 ## Layout
 
 ```

@@ -149,6 +149,7 @@ def main(argv: list[str] | None = None) -> None:
     ev.add_argument("--alpha", type=float, default=0.7)
 
     sub.add_parser("check", parents=[common], help="check the pack's sources.yaml for typos and bad values")
+    sub.add_parser("hosts", parents=[common], help="the profile in effect and every host this pack may contact")
     sub.add_parser("stats", parents=[common], help="index statistics")
     sub.add_parser("sources", parents=[common], help="the pack's sources and how each is accessed")
     o = sub.add_parser("outline", parents=[common], help="what the index covers")
@@ -199,6 +200,10 @@ def main(argv: list[str] | None = None) -> None:
                 _run_watches(pack, a.names, a.since, a.dry_run, a.notify, not a.web_only, not a.local_only)
         elif a.cmd == "pages":
             _pages(pack, a)
+        elif a.cmd in ("web", "scout") and _strict_refused(pack, f"librarian {a.cmd}"):
+            sys.exit(1)
+        elif a.cmd == "pages" and a.pages_cmd in ("add", "read") and _strict_refused(pack, f"pages {a.pages_cmd}"):
+            sys.exit(1)
         elif a.cmd == "web":
             from engine import websearch
             from engine.indexer import open_store
@@ -288,6 +293,23 @@ def main(argv: list[str] | None = None) -> None:
             from engine.indexer import embed_missing, open_store
             store = open_store(pack, reset_embeddings=a.reset)
             print(f"embedded: {embed_missing(store)}")
+        elif a.cmd == "hosts":
+            from engine.strict import allowed_hosts, is_strict
+            strict = is_strict(pack)
+            print(f"profile: {'strict' if strict else 'standard'}"
+                  + ("" if strict else " (set crawler.strict: true or LIBRARIAN_STRICT=1 for strict)"))
+            print("\nHosts the crawler may contact (from this pack's sources):")
+            for host, why in allowed_hosts(pack).items():
+                print(f"  {host:38} {'; '.join(why)}")
+            from engine.config import EMBEDDING
+            print("\nOther connections:")
+            print(f"  {EMBEDDING['url']:38} local embedding model (Ollama), if running; keyword search otherwise")
+            if not strict:
+                print("  api.search.brave.com                   web watches and web_search, only if BRAVE_API_KEY is set")
+                print("  (any public host)                      read_url / index_url / scout / librarian web, on request")
+                print("  huggingface.co (model download)        optional cross-encoder reranker, if fastembed is installed")
+            else:
+                print("  none: web search, agent page fetches and model downloads are off in the strict profile")
         elif a.cmd == "check":
             from engine.config import _read_yaml, check_meta, check_options
             from engine.parsers.base import load_parser
@@ -312,6 +334,14 @@ def main(argv: list[str] | None = None) -> None:
         elif a.cmd == "fetch":
             from engine.search import Searcher
             print(Searcher(pack).fetch(a.chunk_id, a.scope, a.max_tokens) or f"not found: {a.chunk_id}")
+
+
+def _strict_refused(pack, what: str) -> bool:
+    from engine.strict import is_strict
+    if is_strict(pack):
+        print(f"{what} is off in the strict profile (it contacts hosts outside the pack's configuration)")
+        return True
+    return False
 
 
 def _pages(pack, a) -> None:

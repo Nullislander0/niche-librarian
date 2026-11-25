@@ -107,11 +107,16 @@ def run(pack: Pack, names: list[str] | None = None, since: str | None = None, dr
     selected = {n: w for n, w in watches.items() if not names or n in names}
     local_w = {n: w for n, w in selected.items() if not w.get("web")} if local else {}
     web_w = {n: w for n, w in selected.items() if w.get("web")} if web else {}
+    from engine.strict import is_strict
+    strict_skipped = list(web_w) if is_strict(pack) else []
+    if strict_skipped:
+        web_w = {}                    # strict profile: no third-party search API
     now = now or time.time()
     results: dict[str, list] = {}
     web_results: dict[str, list] = {}
     errors: dict[str, str] = {}
     stored: dict[str, int] = {}
+    errors.update({n: "web watches are off in the strict profile" for n in strict_skipped})
     for name, w in web_w.items():
         try:
             client = web_client or _web_backend(w.get("backend", "brave"))

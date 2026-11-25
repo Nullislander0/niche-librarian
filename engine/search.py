@@ -53,7 +53,9 @@ class Searcher:
         self.tagger = VersionTagger(pack.versions)
         self.ranker = Ranker(pack.ranking, {s.id: s.trust for s in pack.sources})
         self.synonyms = Synonyms(pack.synonyms)
-        self.cross = CrossReranker.from_config(pack.ranking.get("reranker"))
+        from engine.strict import is_strict
+        # The strict profile never downloads models, and the cross-encoder fetches one on first use.
+        self.cross = None if is_strict(pack) else CrossReranker.from_config(pack.ranking.get("reranker"))
 
     def search(self, query: str, limit: int = 10, version: str | None = None, version_mode: str = "boost",
                date_from: str | None = None, date_to: str | None = None, source_type: str | None = None,

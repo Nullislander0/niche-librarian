@@ -20,15 +20,18 @@ def open_store(pack: Pack, reset_embeddings: bool = False) -> Store:
 
 
 def make_fetcher(pack: Pack, offline: bool = False) -> Fetcher:
+    from engine.strict import allowed_hosts, is_strict
     c = pack.crawler
+    strict = is_strict(pack)
     return Fetcher(
         user_agent=pack.user_agent,
         cache_dir=pack.cache_dir,
         min_interval=float(c["min_interval_seconds"]),
         cache_ttl=int(c["cache_ttl_seconds"]),
         timeout=int(c["timeout_seconds"]),
-        respect_robots=bool(c.get("respect_robots", False)),
+        respect_robots=strict or bool(c.get("respect_robots", False)),
         robots_eu=bool(c.get("robots_eu", True)),
+        allowed_hosts=set(allowed_hosts(pack)) if strict else None,
         offline=offline,
     )
 

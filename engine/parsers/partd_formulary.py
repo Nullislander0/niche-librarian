@@ -67,6 +67,9 @@ class RangeFile(io.RawIOBase):
         self.fetcher._throttle(host)
         self.fetcher.network_requests += 1
         self.requests += 1
+        if getattr(self.fetcher, "allowed_hosts", None) is not None:      # strict profile
+            from engine.crawl.fetcher import check_allowed
+            check_allowed(self.url, self.fetcher.allowed_hosts)
         req = urllib.request.Request(self.url, headers={"User-Agent": self.fetcher.user_agent,
                                                         "Range": f"bytes={start}-{end}"})
         with urllib.request.urlopen(req, timeout=300) as r:
@@ -156,6 +159,9 @@ class Parser:
         if self.ctx.fetcher.offline:
             raise FileNotFoundError(f"Part D release {as_of} not in cache")
         self.ctx.fetcher._check_robots(url)
+        if getattr(self.ctx.fetcher, "allowed_hosts", None) is not None:  # strict profile
+            from engine.crawl.fetcher import check_allowed
+            check_allowed(url, self.ctx.fetcher.allowed_hosts)
         head = urllib.request.Request(url, method="HEAD", headers={"User-Agent": self.ctx.fetcher.user_agent})
         size = int(urllib.request.urlopen(head, timeout=60).headers["Content-Length"])
         rf = RangeFile(url, self.ctx.fetcher, size)

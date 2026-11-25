@@ -61,7 +61,9 @@ def build_server(pack_id: str) -> MCPServer:
     searcher = Searcher(pack)
     lock = threading.Lock()  # one SQLite connection, tools may run on worker threads
     fetch_lock = threading.Lock()  # web page fetches: slow, so not under the index lock
-    web_key = bool(os.environ.get("BRAVE_API_KEY"))
+    from engine.strict import is_strict
+    strict = is_strict(pack)
+    web_key = bool(os.environ.get("BRAVE_API_KEY")) and not strict
     web_calls = [0]
     sites = (pack.web or {}).get("sites") or {}
     hints = pack.agent or {}
@@ -78,7 +80,8 @@ def build_server(pack_id: str) -> MCPServer:
             "forum posts; among forum posts prefer accepted answers, vendor staff, recognized experts, and "
             "posts on the user's version. Say when sources disagree, when advice is for a different "
             "version, or when nothing relevant was found. Cite every claim by chunk_id and URL."
-            + (" When the index has nothing relevant or only stale material, `web_search` searches the "
+            + ("" if strict else
+               " When the index has nothing relevant or only stale material, `web_search` searches the "
                "live web (limited quota: not for every question); `read_url` reads a page. If a page "
                "would be worth keeping, `index_url` proposes it for the user's approval." if web_key else
                " `read_url` reads a web page the user links; `index_url` proposes it for the index.")
@@ -154,7 +157,8 @@ def build_server(pack_id: str) -> MCPServer:
         with lock:
             return json.dumps(searcher.info(), indent=1)
 
-    @server.tool()
+    # Strict profile: read_url and index_url aren't offered (no fetching of URLs an agent supplies).
+    @server.tool() if not strict else (lambda f: f)
     def read_url(url: str, max_tokens: int = 6000) -> str:
         """Read one web page as markdown, for this answer only (nothing is added to the index).
         Fetched politely (paced, honest user agent); blocked or login-only pages are refused.
@@ -171,7 +175,7 @@ def build_server(pack_id: str) -> MCPServer:
         with fetch_lock:
             return webpages.read_url(pack, url, fetcher(), max_tokens=max_tokens)
 
-    @server.tool()
+    @server.tool() if not strict else (lambda f: f)
     def index_url(url: str, note: str | None = None) -> str:
         """Propose a web page for the index. It is only queued: the user approves it before it is
         indexed. Use for pages with lasting reference value for this topic (fixes, guides,

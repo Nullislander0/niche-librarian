@@ -66,10 +66,29 @@ def check_public(url: str) -> None:
             raise BlockedError(f"{host} is a private or local address ({ip}); not fetched")
 
 
-class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Applies the same checks to every redirect: public addresses only, and (strict profile)
+    only hosts on the allowlist."""
+    def __init__(self, public: bool = True, allowed=None):
+        super().__init__()
+        self.public, self.allowed = public, allowed
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_public(newurl)          # a public page must not redirect us onto the local network
+        if self.public:
+            check_public(newurl)      # a public page must not redirect us onto the local network
+        if self.allowed is not None:
+            check_allowed(newurl, self.allowed)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_PublicRedirects = _CheckedRedirects
+
+
+def check_allowed(url: str, allowed) -> None:
+    from engine.strict import host_allowed
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if not host_allowed(host, allowed):
+        raise BlockedError(f"{host} is not on this pack's host allowlist (strict profile); not fetched")
 
 
 class Fetcher:
@@ -84,6 +103,7 @@ class Fetcher:
         respect_robots: bool = False,
         robots_eu: bool = True,
         public_only: bool = False,
+        allowed_hosts=None,
         offline: bool = False,
     ):
         self.user_agent = user_agent
@@ -95,7 +115,8 @@ class Fetcher:
         self.respect_robots = respect_robots
         self.robots_eu = robots_eu
         self.public_only = public_only      # refuse private/local addresses, including via redirects
-        self._public_opener = urllib.request.build_opener(_PublicRedirects())
+        self.allowed_hosts = set(allowed_hosts) if allowed_hosts is not None else None   # strict profile
+        self._openers = {}
         self.offline = offline  # replay from cache only; never touch the network
         self.network_requests = 0
         self._next_allowed: dict[str, float] = {}
@@ -112,6 +133,8 @@ class Fetcher:
         public = self.public_only if public_only is None else public_only
         if public and not self.offline:
             check_public(full)
+        if self.allowed_hosts is not None and not self.offline:
+            check_allowed(full, self.allowed_hosts)
         ttl = self.cache_ttl if ttl is None else ttl
         if self.offline:
             cached = self._cache_read(full, float("inf"))
@@ -155,7 +178,7 @@ class Fetcher:
             self._throttle(host)
             self.network_requests += 1
             try:
-                opener = self._public_opener.open if public_only else urllib.request.urlopen
+                opener = self._opener(public_only)
                 with opener(req, timeout=self.timeout) as resp:
                     body = _decode(resp.read(), resp.headers)
                     ctype = resp.headers.get("Content-Type", "")
@@ -185,6 +208,15 @@ class Fetcher:
                     continue
                 raise FetchError(f"network error for {url}: {reason}")
         raise FetchError(f"gave up on {url}")
+
+    def _opener(self, public_only: bool):
+        if not public_only and self.allowed_hosts is None:
+            return urllib.request.urlopen
+        key = (public_only, self.allowed_hosts is not None)
+        if key not in self._openers:
+            self._openers[key] = urllib.request.build_opener(
+                _CheckedRedirects(public=public_only, allowed=self.allowed_hosts)).open
+        return self._openers[key]
 
     def _check_robots(self, url: str) -> None:
         """Read the host's robots.txt once. Its Crawl-delay is always honoured (pacing is about
