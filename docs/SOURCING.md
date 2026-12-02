@@ -29,7 +29,9 @@ record in the source's `access:` notes what you read and decided.
 server load. `Disallow` rules are not enforced, except on EU/EEA country-code domains,
 where a machine-readable opt-out has legal force (EU Copyright Directive, Article 4). A
 pack can set `crawler: {respect_robots: true}` to enforce them everywhere, or
-`robots_eu: false` to turn the EU rule off. `librarian scout` still reports what each
+`robots_eu: false` to turn the EU rule off, or `ignore_robots: true` to never read
+robots.txt at all (no Disallow rules, no Crawl-delay; `min_interval_seconds` still paces
+every host). The strict profile overrides `ignore_robots`. `librarian scout` still reports what each
 site's robots.txt says.
 
 **A block means stop.** HTTP 401/403/407, a challenge page ("Just a moment…", "Attention
@@ -66,6 +68,9 @@ crawl. Print the whole table with `librarian sources`.
 
 - **Pace:** the default is 1 request per second per host. Packs that crawl forums set
   `min_interval_seconds: 1.5–2`. A site's `Crawl-delay` always wins if it's longer.
+- **Network outages:** if DNS or routing fails (the machine lost its connection), the fetcher
+  waits up to 30 minutes for the network to come back, then carries on without using up
+  a retry.
 - **Back off when told:** `Retry-After` headers, Stack Exchange's `backoff` field and quota
   limits are honoured. The crawler pauses and resumes later rather than pushing through.
 - **Identify yourself:** keep the honest user agent. Set `LIBRARIAN_CONTACT` to a URL or
@@ -101,6 +106,8 @@ Most communities are far bigger than a pack needs. Narrow on purpose:
 | **MediaWiki** | `mediawiki` | `api.php` (`generator=allpages` plus `action=parse`) | Translated pages are often separate titles ("Page (Español)"): exclude them by regex. Only edited pages (new `lastrevid`) are refetched. Strip edit links and tables of contents |
 | **XenForo 1** | `xenforo1` | HTML: tag pages, forum listings, threads | Some forums rename the post-count field (e.g. "Oddometer"). Single-post permalinks are often disallowed in robots.txt, so read whole thread pages |
 | **XenForo 2** | `xenforo2` | HTML: forum listings sorted by latest activity, thread pages | User-panel fields are icon tooltips (`title="Joined"`). Staff are marked `username--staff`. `[SOLVED]` is a title label, not a per-post answer. Themes vary, so check selectors against the live site |
+| **AWS re:Post** | `repost` | site sitemaps, then each page's Next.js JSON (`__NEXT_DATA__`) | Filter by URL slug before fetching, then by product tag. Language-prefixed URLs (`/ja/`, `/zh-Hans/`) are skipped. Knowledge Center articles are AWS's own write-ups (indexed as `kb`). Question titles like "Access Denied - …" look like block pages, so the challenge check also requires a small page |
+| **Higher Logic** (e.g. community.ibm.com) | `higherlogic` | site sitemaps, server-rendered thread pages | Recent posts show relative dates ("12 days ago", computed from fetch time), older ones `MM/DD/YY hh:mm AM`. Staff are recognised from the last signature line (`staff_company`) |
 | **Docs sites** | `sitemap_html` | the sitemap, an explicit URL list, or links from an index page | Find the content element (`article`, `div#content`, …). Strip `<nav>`, breadcrumbs and "Table of contents" blocks. Exclude print-preview and archive URLs. Sitemaps can list the same page several times. Some docs load sub-pages with JavaScript, so list them explicitly |
 
 **Not yet supported:** phpBB, Invision and vBulletin (HTML only). Reddit and GitHub need keys

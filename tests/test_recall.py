@@ -67,10 +67,10 @@ def test_fetch_token_budget_keeps_priority_order():
 
 
 def test_challenge_detection_ignores_recaptcha_scripts():
-    from engine.crawl.fetcher import _CHALLENGE
-    assert not _CHALLENGE.search('<title>Docs Hub</title><script src="https://www.google.com/recaptcha/enterprise.js">')
-    assert _CHALLENGE.search("<title>Just a moment...</title>")
-    assert _CHALLENGE.search('<script>window._cf_chl_opt={cType: "managed"}</script>')
+    from engine.crawl.fetcher import is_challenge
+    assert not is_challenge('<title>Docs Hub</title><script src="https://www.google.com/recaptcha/enterprise.js">')
+    assert is_challenge("<title>Just a moment...</title>")
+    assert is_challenge('<script>window._cf_chl_opt={cType: "managed"}</script>')
 
 
 def test_non_ascii_urls_are_percent_encoded():

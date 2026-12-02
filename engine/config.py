@@ -68,6 +68,9 @@ CRAWLER = {
     # Art. 4). A pack can set `crawler: {respect_robots: true}` to enforce them everywhere.
     "respect_robots": False,
     "robots_eu": True,
+    # `ignore_robots: true` never reads robots.txt at all: no Disallow rules (EU included) and
+    # no Crawl-delay. min_interval_seconds still paces every host. The strict profile overrides it.
+    "ignore_robots": False,
 }
 
 

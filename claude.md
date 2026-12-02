@@ -91,3 +91,9 @@ Source, URL, stable chunk ID, title, post date, product version tags, author, au
 
 - Reproduce the Claude in Chrome crash on a known page in a fresh session and determine whether it is a bug or a bot block before relying on browser-based fetching.
 - Decide whether a second, broader or funnier example pack (e.g. home lab) is worth shipping alongside the Esri pack.
+
+## Archived test packs
+
+harrow, homelab and dr650 were proof-of-concept packs. Their databases, caches and logs are in
+`data/archive/` (see its README); they are not served or crawled. `packs/homelab/` remains only
+as the README's public example recipe.

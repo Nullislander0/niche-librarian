@@ -25,6 +25,9 @@ class VersionTagger:
         self.aliases = {str(k): str(v) for k, v in (cfg.get("aliases") or {}).items()}
         self.query_context_required = bool(cfg.get("query_context_required", False))
         self.strip_patch_zero = bool(cfg.get("strip_patch_zero", False))
+        # Long version strings (Oracle's 19.32.0.0.0): drop every trailing ".0" part, so
+        # 19.32.0.0.0 -> 19.32 and the 19.0.0.0.0 banner -> 19, while 19.32.0.0.1 stays as it is.
+        self.strip_zero_parts = bool(cfg.get("strip_zero_parts", False))
         # Numbers right after these terms belong to something else (e.g. "PostgreSQL 12.2").
         self.exclude_before = re.compile(cfg["exclude_before"] + r"\W{0,3}$", re.I) \
             if cfg.get("exclude_before") else None
@@ -34,6 +37,9 @@ class VersionTagger:
         v = self.aliases.get(v, self.aliases.get(v.lower(), v))
         if self.strip_patch_zero and v.count(".") == 2 and v.endswith(".0"):
             v = v[:-2]  # 11.5.0 -> 11.5
+        if self.strip_zero_parts:
+            while "." in v and v.endswith(".0"):
+                v = v[:-2]
         return v
 
     def _find(self, text: str, need_context: bool) -> list[str]:

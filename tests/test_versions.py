@@ -59,3 +59,11 @@ def test_source_scoped_product_rule():
                                      "pattern": r"(?<![\w.])(2[2-9]\.(?:04|10)(?:\.\d+)?)(?![\d.])"}]})
     assert t.tag("On 25.10.7 the bug is fixed", "truenas_forums") == ["truenas 25.10.7"]
     assert t.tag("On 25.10.7 the bug is fixed", "docker_forums") == []
+
+
+def test_strip_zero_parts_for_long_versions():
+    t = VersionTagger({"products": [{"prefix": "oracle", "pattern": r"(?<![\d.])(19(?:\.\d{1,2}){1,4})(?![\d.]*\d)",
+                                     "context": r"\boracle\b", "strip_zero_parts": True}]})
+    assert t.tag("Oracle 19.0.0.0.0 - Version 19.32.0.0.0") == ["oracle 19", "oracle 19.32"]
+    assert t.tag("Oracle RU 19.32.0.0.1") == ["oracle 19.32.0.0.1"]
+    assert version_matches("oracle 19.32.0.0.1", "oracle 19.32")

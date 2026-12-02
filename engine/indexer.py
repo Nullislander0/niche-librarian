@@ -31,6 +31,7 @@ def make_fetcher(pack: Pack, offline: bool = False) -> Fetcher:
         timeout=int(c["timeout_seconds"]),
         respect_robots=strict or bool(c.get("respect_robots", False)),
         robots_eu=bool(c.get("robots_eu", True)),
+        ignore_robots=not strict and bool(c.get("ignore_robots", False)),
         allowed_hosts=set(allowed_hosts(pack)) if strict else None,
         offline=offline,
     )

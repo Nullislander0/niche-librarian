@@ -234,3 +234,75 @@ def test_flare_toc_lists_every_page():
     src = SourceConfig(id="h", parser="sitemap_html", source_type="docs",
                        options={"flare_tocs": [base], "exclude": ["/b/"], "content": {"tag": "main"}})
     assert Parser(CrawlContext(source=src, fetcher=F(), state={}))._urls() == [base + "a/One.htm", base + "a/Two.htm"]
+
+
+def test_ignore_robots_never_reads_robots_txt(tmp_path, monkeypatch):
+    import urllib.request
+    from engine.crawl import fetcher as fm
+
+    class Resp:
+        def __init__(self, body): self.body, self.headers = body, {"Content-Type": "text/plain"}
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return self.body
+
+    seen = []
+    def fake(req, timeout=0):
+        seen.append(req.full_url)
+        return Resp(b"User-agent: *\nCrawl-delay: 7\nDisallow: /\n" if req.full_url.endswith("robots.txt") else b"page")
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    f = fm.Fetcher("ua", tmp_path, min_interval=0, ignore_robots=True)
+    assert f.get_text("https://forum.example.de/p") == "page"       # EU host, Disallow: / -- still fetched
+    assert not any(u.endswith("robots.txt") for u in seen)
+    assert "forum.example.de" not in f._host_interval                # no Crawl-delay read
+
+
+def test_challenge_titles_not_confused_with_real_pages():
+    from engine.crawl.fetcher import is_challenge
+    for t in ["<title>Just a moment...</title>", "<title>Attention Required! | Cloudflare</title>",
+              "<title>Access denied | example.com used Cloudflare to restrict access</title>",
+              "<title>Security Check</title>", '<script>window._cf_chl_opt={}</script>' + "x" * 200_000]:
+        assert is_challenge(t), t[:60]
+    for t in ["<title>Security Checklist | Kubernetes</title>",
+              "<title>Access denied to SSM parameter, but policy in place? | AWS re:Post</title>",
+              "<title>Just a moment of silence for Glue 2.0</title>",
+              "<title>Access Denied - Connect to EC2 Instance using Session Manager | AWS re:Post</title>" + "x" * 200_000]:
+        assert not is_challenge(t), t[:60]
+
+
+def test_waits_out_a_network_outage(tmp_path, monkeypatch):
+    import socket
+    import urllib.error
+    import urllib.request
+    from engine.crawl import fetcher as fm
+
+    class Resp:
+        headers = {"Content-Type": "text/plain"}
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b"page"
+
+    calls, lookups = [], []
+    def flaky(req, timeout=0):
+        calls.append(1)
+        if len(calls) <= 5:       # more failures than max_retries allows
+            raise urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution"))
+        return Resp()
+    def resolve(*a):
+        lookups.append(1)
+        if len(lookups) < 2:
+            raise socket.gaierror(-3, "Temporary failure in name resolution")
+        return []
+    monkeypatch.setattr(urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(fm.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(fm.time, "sleep", lambda s: None)
+    f = fm.Fetcher("ua", tmp_path, min_interval=0, ignore_robots=True, max_retries=3)
+    assert f.get_text("https://x.example/p") == "page"
+    gone = fm.Fetcher("ua", tmp_path / "b", min_interval=0, ignore_robots=True, network_wait=0)
+    calls.clear()
+    lookups.clear()
+    try:
+        gone.get_text("https://x.example/q")
+        assert False, "should fail without waiting"
+    except fm.FetchError:
+        pass

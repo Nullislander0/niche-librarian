@@ -25,10 +25,31 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 # Signs of a bot-challenge / block page (not a normal page that merely loads a CAPTCHA script for
-# a form): the challenge's own title, or Cloudflare's challenge parameters.
-_CHALLENGE = re.compile(
-    r"<title>\s*(just a moment|attention required|access denied|security check|are you a robot|ddos-guard)"
-    r"|cf-chl-|cf_chl_opt|window\._cf_chl", re.I)
+# a form): the challenge's own title, or Cloudflare's challenge parameters. The phrase must be the
+# whole title or be followed by a site separator ("Attention Required! | Cloudflare"), so real pages
+# titled "Security Checklist" or "Access denied to SSM parameter..." aren't mistaken for blocks.
+# A title match also needs a small page: challenge pages are a few KB, real pages far more
+# ("Access Denied - Connect to EC2 Instance..." is a re:Post question, 230 KB).
+_CHALLENGE_TITLE = re.compile(
+    r"<title[^>]*>\s*(just a moment|attention required|access denied|security check|are you a robot|ddos-guard)"
+    r"\s*[.!\u2026]*\s*(?:</title>|[|\u2013\u2014-]\s)", re.I)
+_CHALLENGE_MARKERS = re.compile(r"cf-chl-|cf_chl_opt|window\._cf_chl", re.I)
+_CHALLENGE_MAX_BYTES = 60_000
+
+
+def is_offline_error(reason) -> bool:
+    """The machine has no network (DNS lookups fail, no route), as opposed to one slow host."""
+    if isinstance(reason, socket.gaierror):
+        return True
+    text = str(reason)
+    return any(t in text for t in ("Temporary failure in name resolution", "Name or service not known",
+                                   "Network is unreachable", "No route to host"))
+
+
+def is_challenge(body: str) -> bool:
+    head = body[:20000]
+    return bool(_CHALLENGE_MARKERS.search(head)
+                or (len(body) < _CHALLENGE_MAX_BYTES and _CHALLENGE_TITLE.search(head)))
 
 
 class FetchError(Exception):
@@ -102,6 +123,8 @@ class Fetcher:
         max_retries: int = 3,
         respect_robots: bool = False,
         robots_eu: bool = True,
+        ignore_robots: bool = False,
+        network_wait: int = 1800,
         public_only: bool = False,
         allowed_hosts=None,
         offline: bool = False,
@@ -114,6 +137,9 @@ class Fetcher:
         self.max_retries = max_retries
         self.respect_robots = respect_robots
         self.robots_eu = robots_eu
+        self.ignore_robots = ignore_robots  # never read robots.txt (no Disallow, no Crawl-delay)
+        self.network_wait = network_wait     # seconds to wait out a network outage (DNS, no route)
+        self._offline_waited = 0
         self.public_only = public_only      # refuse private/local addresses, including via redirects
         self.allowed_hosts = set(allowed_hosts) if allowed_hosts is not None else None   # strict profile
         self._openers = {}
@@ -145,7 +171,8 @@ class Fetcher:
             cached = self._cache_read(full, ttl)
             if cached is not None:
                 return cached
-        self._check_robots(full)
+        if not self.ignore_robots:
+            self._check_robots(full)
         body = self._request(full, public, headers)
         self._cache_write(full, body)
         return body
@@ -174,7 +201,9 @@ class Fetcher:
             url, headers={"User-Agent": self.user_agent, "Accept-Encoding": "gzip, deflate", **(headers or {})}
         )
         delay = 5.0
-        for attempt in range(self.max_retries + 1):
+        attempt = -1
+        while attempt < self.max_retries:
+            attempt += 1
             self._throttle(host)
             self.network_requests += 1
             try:
@@ -182,7 +211,7 @@ class Fetcher:
                 with opener(req, timeout=self.timeout) as resp:
                     body = _decode(resp.read(), resp.headers)
                     ctype = resp.headers.get("Content-Type", "")
-                if "html" in ctype and _CHALLENGE.search(body[:20000]):
+                if "html" in ctype and is_challenge(body):
                     raise BlockedError(f"challenge/CAPTCHA page served for {url}", 200)
                 return body
             except urllib.error.HTTPError as e:
@@ -201,6 +230,9 @@ class Fetcher:
                 # URLError, timeouts mid-read, resets, TLS errors, truncated bodies (e.g. the
                 # network dropping when the machine suspends): retry with backoff.
                 reason = getattr(e, "reason", None) or e
+                if is_offline_error(reason) and self.wait_for_network(host):
+                    attempt -= 1   # the network came back: retry without using up an attempt
+                    continue
                 if attempt < self.max_retries:
                     log.warning("network error for %s (%s); retrying in %.0fs", host, reason, delay)
                     time.sleep(delay)
@@ -208,6 +240,21 @@ class Fetcher:
                     continue
                 raise FetchError(f"network error for {url}: {reason}")
         raise FetchError(f"gave up on {url}")
+
+    def wait_for_network(self, host: str) -> bool:
+        """After a DNS / no-route failure, wait (up to network_wait seconds in all, per fetcher)
+        for the host to resolve again. True if it came back. Outages longer than that still fail."""
+        while self._offline_waited < self.network_wait:
+            log.warning("network down (cannot reach %s); waiting for it to come back", host)
+            time.sleep(30)
+            self._offline_waited += 30
+            try:
+                socket.getaddrinfo(host.split(":")[0], 443)
+                log.info("network is back after %ds", self._offline_waited)
+                return True
+            except OSError:
+                continue
+        return False
 
     def _opener(self, public_only: bool):
         if not public_only and self.allowed_hosts is None:

@@ -272,12 +272,14 @@ class Parser:
             if m:
                 details[k] = m.group(1).strip()
         versions = [meta[self.version_meta]] if self.version_meta and meta.get(self.version_meta) else []
-        if self.version_url and (m := self.version_url.search(url)):
-            versions.append(m.group(1))
         versions += [details[k] for k in self.versions_from
                      if re.fullmatch(r"\d+(\.\d+)+", details.get(k, "") or "")]
         versions = [v.strip().lstrip("vV") for v in versions]
         versions = [v for v in versions if re.fullmatch(r"\d+(\.\d+)+", v)]   # drop "June 2026" etc.
+        if self.version_url and (m := self.version_url.search(url)):
+            # The pack's own URL pattern is trusted, so a bare major ("/19/" for Oracle 19c) counts.
+            if re.fullmatch(r"\d+(\.\d+)*", m.group(1)):
+                versions.append(m.group(1))
         prefix = next((pre for m, pat, pre in self.version_prefix_by if pat.search(meta.get(m, ""))),
                       self.version_prefix)
         if prefix:
