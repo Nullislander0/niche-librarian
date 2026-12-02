@@ -189,4 +189,4 @@ sources:
     access: {checked: 2026-11-05, robots: allowed, method: XenForo 2 HTML, auth: none, verdict: ok,
              notes: "parser exists (xenforo2); forum selection and a sample crawl still to do"}
   # Excluded by choice: Home Assistant community (~235k topics; home automation is its own pack).
-  # Later: GitHub issues (needs GITHUB_TOKEN), Reddit r/homelab, r/selfhosted (needs an app key; read Reddit's terms).
+  # Later: GitHub issues (needs LIBRARIAN_GITHUB_TOKEN), Reddit r/homelab, r/selfhosted (needs an app key; read Reddit's terms).

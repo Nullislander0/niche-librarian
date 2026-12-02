@@ -33,7 +33,7 @@ class Fake:
 
 
 def test_issues_comments_staff_and_incremental_since(monkeypatch):
-    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("LIBRARIAN_GITHUB_TOKEN", "test-token")
     src = SourceConfig(id="gh", parser="github_issues", source_type="issue",
                        options={"repos": ["Esri/x"], "since": "2024-01-01"})
     f, state = Fake(), DictState()
@@ -48,3 +48,14 @@ def test_issues_comments_staff_and_incremental_since(monkeypatch):
     f2 = Fake()
     list(Parser(CrawlContext(source=src, fetcher=f2, state=state)).crawl())
     assert f2.calls[0][1]["since"] == "2025-01-06T00:00:00Z"
+
+
+def test_token_name_prefers_librarian_variable(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "git-login")
+    monkeypatch.setenv("LIBRARIAN_GITHUB_TOKEN", "crawler")
+    src = SourceConfig(id="gh", parser="github_issues", source_type="issue", options={"repos": ["Esri/x"]})
+    p = Parser(CrawlContext(source=src, fetcher=Fake(), state=DictState()))
+    assert p.headers["Authorization"] == "Bearer crawler"
+    monkeypatch.delenv("LIBRARIAN_GITHUB_TOKEN")
+    p = Parser(CrawlContext(source=src, fetcher=Fake(), state=DictState()))
+    assert p.headers["Authorization"] == "Bearer git-login"      # fallback

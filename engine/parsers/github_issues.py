@@ -7,7 +7,9 @@ Options (sources.yaml):
   staff_associations: [OWNER, MEMBER]       # author_association -> is_vendor_staff (the repo's org)
   min_comments: 0                           # skip issues with fewer comments (0 keeps all)
 
-Token: GITHUB_TOKEN in the environment (a read-only, public-repositories token is enough).
+Token: LIBRARIAN_GITHUB_TOKEN in the environment (a read-only, public-repositories token is
+enough). GITHUB_TOKEN is read if that's unset, but a separate name keeps a read-only crawl token
+from shadowing your git login: `gh` (and so `git push`) prefers GITHUB_TOKEN when it's set.
 It is sent as a header, never cached. Without one GitHub allows 60 requests an hour.
 
 An issue is the root ("question"); comments are replies. Labels become tags; reactions on
@@ -45,11 +47,11 @@ class Parser:
         self.prs = bool(o.get("include_pull_requests", False))
         self.staff = {a.upper() for a in o.get("staff_associations", ["OWNER", "MEMBER"])}
         self.min_comments = int(o.get("min_comments", 0))
-        token = os.environ.get("GITHUB_TOKEN")
+        token = os.environ.get("LIBRARIAN_GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN")
         self.headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                         **({"Authorization": f"Bearer {token}"} if token else {})}
         if not token:
-            ctx.log.warning("GITHUB_TOKEN not set: GitHub allows only 60 requests an hour without one")
+            ctx.log.warning("LIBRARIAN_GITHUB_TOKEN not set: GitHub allows only 60 requests an hour without one")
 
     def _get(self, path: str, params: dict) -> list | dict:
         self.ctx.check_budget()
